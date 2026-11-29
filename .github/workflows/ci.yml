@@ -21,7 +21,7 @@ jobs:
       rust-version: 1.100.0
       rust-components: clippy,rustfmt
       rust-targets: wasm32-unknown-unknown
-      bun-version: 1.4.4
+      bun-version: 1.4.5
       tool-assets: .github/ci-tools.json
 
   native:
