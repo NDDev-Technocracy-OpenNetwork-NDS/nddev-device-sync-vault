@@ -67,6 +67,7 @@ test:
     bun x biome format src
     bun run check
     bun x tsc --noEmit
+    mkdir -p .nddev-reports
     bun test --reporter=junit --reporter-outfile=.nddev-reports/bun-test.xml
 
 ci-extras:
