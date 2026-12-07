@@ -13,12 +13,12 @@ permissions: {}
 
 jobs:
   check:
-    uses: NDDev-Technocracy-OpenNetwork/nddev-ci/.github/workflows/check.yml@ce059f3ab4818c06a3edbfe1082eca7846cf5c17 # v0.6.183
+    uses: NDDev-Technocracy-OpenNetwork/nddev-ci/.github/workflows/check.yml@142ce870e362e0330cdd2f431e016c46faf8b76e # v0.6.200
     permissions:
       contents: read
     with:
       setup: true
-      rust-version: 1.100.0
+      rust-version: 1.100.1
       rust-components: clippy,rustfmt
       rust-targets: wasm32-unknown-unknown
       bun-version: 1.4.5
@@ -30,12 +30,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-26.04, macos-15, windows-2025]
-    uses: NDDev-Technocracy-OpenNetwork/nddev-ci/.github/workflows/recipe.yml@ce059f3ab4818c06a3edbfe1082eca7846cf5c17 # v0.6.183
+    uses: NDDev-Technocracy-OpenNetwork/nddev-ci/.github/workflows/recipe.yml@142ce870e362e0330cdd2f431e016c46faf8b76e # v0.6.200
     permissions:
       contents: read
     with:
       hosted-runner: ${{ matrix.os }}
       prepare: native-setup
       recipe: native-check
-      rust-version: 1.100.0
+      rust-version: 1.100.1
       rust-components: clippy,rustfmt
