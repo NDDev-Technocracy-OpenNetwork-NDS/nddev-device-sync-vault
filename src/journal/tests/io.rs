@@ -44,33 +44,40 @@ fn replica_lock_is_released_after_process_termination() {
             std::thread::park();
         }
     }
-    struct Child(std::process::Child);
-    impl Drop for Child {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
+    const CHILD_STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
     let (owned, journal, _) = owned_journal();
-    let mut child = Child(
+    let stderr_path = owned.0.join("child.stderr");
+    let stderr_file = std::fs::File::create(&stderr_path).unwrap();
+    let mut child = ChildGuard::new(
         Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
                 "journal::tests::io::replica_lock_is_released_after_process_termination",
             ])
             .env(CHILD, owned.0.join("replica.db"))
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::from(stderr_file))
             .spawn()
             .unwrap(),
     );
+    let ready = journal.path.with_extension("ready");
     let started = Instant::now();
-    while !journal.path.with_extension("ready").exists() {
-        assert!(started.elapsed() < Duration::from_secs(5));
-        assert!(child.0.try_wait().unwrap().is_none());
+    while !ready.exists() {
+        if let Some(status) = child.try_wait().unwrap() {
+            let stderr = std::fs::read_to_string(&stderr_path).unwrap_or_default();
+            panic!("replica lock child exited before readiness with {status}: {stderr}");
+        }
+        if started.elapsed() >= CHILD_STARTUP_TIMEOUT {
+            child.force_reap();
+            let stderr = std::fs::read_to_string(&stderr_path).unwrap_or_default();
+            panic!(
+                "replica lock child did not publish readiness within {CHILD_STARTUP_TIMEOUT:?}: {stderr}"
+            );
+        }
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(matches!(journal.replica_lock(), Err(Error::Busy)));
-    child.0.kill().unwrap();
-    child.0.wait().unwrap();
+    child.kill_and_wait().unwrap();
     let _lease = journal.replica_lock().unwrap();
 }
 

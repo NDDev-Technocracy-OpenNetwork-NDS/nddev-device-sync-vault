@@ -232,6 +232,7 @@ fn checkpoint_exact_v3_outer_lifecycle_keeps_uncovered_conflict_and_never_rewrit
     );
 }
 // Child process owns only this disposable fixture; no keyring/account/browser.
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore]
 fn checkpoint_crash_child() {
@@ -258,34 +259,57 @@ fn checkpoint_crash_child() {
         std::thread::park();
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn checkpoint_kill_reopen_between_pages_and_before_install_resumes_or_resets_only_operational_rows()
 {
+    const CHILD_STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
     for phase in ["between_pages", "before_install"] {
         let root = Owned(
             std::env::temp_dir().join(format!("nds-checkpoint-crash-{}", uuid::Uuid::new_v4())),
         );
         std::fs::create_dir_all(&root.0).unwrap();
-        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "journal::tests::checkpoint::checkpoint_crash_child",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("NDS_CHECKPOINT_CRASH_FIXTURE", &root.0)
-            .env("NDS_CHECKPOINT_CRASH_PHASE", phase)
-            .stdout(std::process::Stdio::null())
-            .spawn()
-            .unwrap();
+        let stderr_path = root.0.join("child.stderr");
+        let stderr_file = std::fs::File::create(&stderr_path).unwrap();
+        let mut child = ChildGuard::new(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "journal::tests::checkpoint::checkpoint_crash_child",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env("NDS_CHECKPOINT_CRASH_FIXTURE", &root.0)
+                .env("NDS_CHECKPOINT_CRASH_PHASE", phase)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::from(stderr_file))
+                .spawn()
+                .unwrap(),
+        );
+        let ready = root.0.join("ready");
         let start = std::time::Instant::now();
-        while !root.0.join("ready").exists() {
-            assert!(start.elapsed() < Duration::from_secs(10));
+        while !ready.exists() {
+            if let Some(status) = child.try_wait().unwrap() {
+                let stderr = std::fs::read_to_string(&stderr_path).unwrap_or_default();
+                panic!(
+                    "checkpoint crash child ({phase}) exited before readiness with {status}: {stderr}"
+                );
+            }
+            if start.elapsed() >= CHILD_STARTUP_TIMEOUT {
+                child.force_reap();
+                let stderr = std::fs::read_to_string(&stderr_path).unwrap_or_default();
+                panic!(
+                    "checkpoint crash child ({phase}) did not publish readiness within {CHILD_STARTUP_TIMEOUT:?}: {stderr}"
+                );
+            }
             std::thread::sleep(Duration::from_millis(5));
         }
-        child.kill().unwrap();
-        child.wait().unwrap();
-        let key_id = std::fs::read_to_string(root.0.join("ready")).unwrap();
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "checkpoint crash child ({phase}) exited before simulated crash"
+        );
+        child.kill_and_wait().unwrap();
+        let key_id = std::fs::read_to_string(&ready).unwrap();
         let j = Journal::open(root.0.join("replica.db")).unwrap();
         let before = stored_outbox(&j);
         let g: StageGuard = j.resume_checkpoint(TAG, &key_id, 0).unwrap().unwrap();

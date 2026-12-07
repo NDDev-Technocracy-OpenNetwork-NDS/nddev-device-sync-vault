@@ -16,6 +16,41 @@ impl Drop for Owned {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
+struct ChildGuard(Option<std::process::Child>);
+#[cfg(not(target_arch = "wasm32"))]
+impl ChildGuard {
+    fn new(child: std::process::Child) -> Self {
+        Self(Some(child))
+    }
+    fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+        let Some(child) = self.0.as_mut() else {
+            return Ok(None);
+        };
+        let status = child.try_wait()?;
+        if status.is_some() {
+            self.0 = None;
+        }
+        Ok(status)
+    }
+    fn kill_and_wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
+        let mut child = self.0.take().expect("child process already reaped");
+        child.kill()?;
+        child.wait()
+    }
+    fn force_reap(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        self.force_reap();
+    }
+}
 fn encrypted(key: &VaultKey, id: &str, entity: &str) -> Vec<u8> {
     encrypted_at(key, id, entity, 0)
 }
