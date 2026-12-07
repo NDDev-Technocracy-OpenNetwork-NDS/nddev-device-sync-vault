@@ -292,10 +292,9 @@ Release journals live in [GitHub Releases](https://github.com/NDDev-Technocracy-
 Pull requests run source checks and native/browser unit checks. Development and
 manual runs additionally compile the browser target, audit dependencies, build
 the release and exercise native format, all-feature Clippy and tests on Ubuntu
-26.04, macOS 15 and Windows 2025 through the shared CI library. Windows 2025
-replaces the previous provider label; its real run qualifies that replacement.
-The Linux release build retains the Ubuntu 24.04 ABI baseline. Connected browser
-storage and the explicit owned-fixture acceptance recipes remain separate gates.
+26.04, macOS 15 and Windows 2025 through the shared CI library. Connected
+browser storage and the explicit owned-fixture acceptance recipes remain
+separate gates.
 
 After the complete same-repository development workflow succeeds, promotion
 advances main with the repository's isolated promotion key. The project's
