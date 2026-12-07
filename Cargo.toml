@@ -46,8 +46,8 @@ rusqlite = { version = "=0.43.0", default-features = false, features = ["libsqli
 tsify = { version = "=0.5.8", default-features = false, features = ["js"], optional = true }
 rusqlite = { version="=0.43.0",default-features=false,features=["ffi-sqlite-wasm-rs","fallible_uint"] }
 # rusqlite 0.42.0 requires sqlite-wasm-rs 0.6, which shares rsqlite-vfs 0.2 with VFS 0.3, so the
-# pair moves together.
-sqlite-wasm-rs = "=0.6.3"
+# pair moves together. Enable wasm-bindgen so WASM consumers get the opt-in JS host hooks.
+sqlite-wasm-rs = { version = "=0.6.3", features = ["wasm-bindgen"] }
 sqlite-wasm-vfs = { version = "=0.3.0", features = ["sahpool"] }
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "=0.4.80"
