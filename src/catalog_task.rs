@@ -117,20 +117,45 @@ mod tests {
         }
         fn cancel(&self) {}
     }
+    struct OwnedDir(Option<std::path::PathBuf>);
+    impl OwnedDir {
+        fn create(prefix: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("{prefix}-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir(&path).unwrap();
+            Self(Some(path))
+        }
+        fn path(&self) -> &std::path::Path {
+            self.0
+                .as_deref()
+                .expect("fixture directory already removed")
+        }
+        fn remove(mut self) {
+            let path = self.0.take().expect("fixture directory already removed");
+            std::fs::remove_dir_all(path).unwrap();
+        }
+    }
+    impl Drop for OwnedDir {
+        fn drop(&mut self) {
+            if let Some(path) = self.0.take() {
+                let _ = std::fs::remove_dir_all(path);
+            }
+        }
+    }
     #[tokio::test]
     async fn completed_io_continues_without_replica_ticks_and_a_finished_round_stays_idle() {
+        // Provision the real database, lease and sockets before timing the
+        // completion-driven collection behavior. Synchronous filesystem setup
+        // cannot be preempted by Tokio's timeout and is not a collection tick.
+        let directory = OwnedDir::create("nds-collection-wake");
+        let journal = crate::journal::Journal::open(directory.path().join("vault.sqlite")).unwrap();
+        let owner = Arc::new(journal.owner_lock().unwrap());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let collector = Arc::new(FiniteCollection(tokio::sync::Mutex::new(stream)));
         tokio::time::timeout(Duration::from_secs(2), async {
-            let directory =
-                std::env::temp_dir().join(format!("nds-collection-wake-{}", uuid::Uuid::new_v4()));
-            std::fs::create_dir(&directory).unwrap();
-            let journal = crate::journal::Journal::open(directory.join("vault.sqlite")).unwrap();
-            let owner = Arc::new(journal.owner_lock().unwrap());
-            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let stream = TcpStream::connect(listener.local_addr().unwrap())
-                .await
-                .unwrap();
-            let (mut peer, _) = listener.accept().await.unwrap();
-            let collector = Arc::new(FiniteCollection(tokio::sync::Mutex::new(stream)));
             let mut slot = CollectionSlot::default();
             let ready = slot.notification();
             slot.advance(collector.clone(), owner.clone());
@@ -157,10 +182,10 @@ mod tests {
             assert!(slot.work.is_none());
             drop(owner);
             drop(journal.owner_lock().unwrap());
-            std::fs::remove_dir_all(directory).unwrap();
         })
         .await
         .unwrap();
+        directory.remove();
     }
     struct SlowCollection {
         stream: tokio::sync::Mutex<TcpStream>,
@@ -191,23 +216,23 @@ mod tests {
     }
     #[tokio::test]
     async fn slow_collection_retains_owner_through_cancel_and_drain() {
+        // Keep synchronous database setup and teardown outside the async
+        // cancellation/drain deadline so disk load cannot trip the timer.
+        let directory = OwnedDir::create("nds-collection");
+        let journal = crate::journal::Journal::open(directory.path().join("vault.sqlite")).unwrap();
+        let owner = Arc::new(journal.owner_lock().unwrap());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (mut server, _) = listener.accept().await.unwrap();
+        let collector = Arc::new(SlowCollection {
+            stream: tokio::sync::Mutex::new(stream),
+            cancelled: Default::default(),
+            draining: Default::default(),
+            release: Default::default(),
+        });
         tokio::time::timeout(Duration::from_secs(5), async {
-            let directory =
-                std::env::temp_dir().join(format!("nds-collection-{}", uuid::Uuid::new_v4()));
-            std::fs::create_dir(&directory).unwrap();
-            let journal = crate::journal::Journal::open(directory.join("vault.sqlite")).unwrap();
-            let owner = Arc::new(journal.owner_lock().unwrap());
-            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let stream = TcpStream::connect(listener.local_addr().unwrap())
-                .await
-                .unwrap();
-            let (mut server, _) = listener.accept().await.unwrap();
-            let collector = Arc::new(SlowCollection {
-                stream: tokio::sync::Mutex::new(stream),
-                cancelled: Default::default(),
-                draining: Default::default(),
-                release: Default::default(),
-            });
             let mut slot = CollectionSlot::default();
             slot.advance(collector.clone(), owner.clone());
             drop(owner);
@@ -224,9 +249,9 @@ mod tests {
             task.join().await;
             let next = journal.owner_lock().unwrap();
             drop(next);
-            std::fs::remove_dir_all(directory).unwrap();
         })
         .await
         .unwrap();
+        directory.remove();
     }
 }
