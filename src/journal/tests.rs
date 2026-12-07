@@ -37,8 +37,10 @@ impl ChildGuard {
     }
     fn kill_and_wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
         let mut child = self.0.take().expect("child process already reaped");
-        child.kill()?;
-        child.wait()
+        let kill = child.kill();
+        let wait = child.wait();
+        kill?;
+        wait
     }
     fn force_reap(&mut self) {
         if let Some(mut child) = self.0.take() {
